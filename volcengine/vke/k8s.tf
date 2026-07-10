@@ -16,7 +16,7 @@ resource "kubernetes_annotations" "csi-ebs" {
     "storageclass.kubernetes.io/is-default-class" = "true"
   }
 
-  depends_on = [volcengine_vke_addon.csi-ebs]
+  depends_on = [volcenginecc_vke_addon.csi-ebs]
 }
 
 resource "kubernetes_cluster_role_binding_v1" "role-feilian" {

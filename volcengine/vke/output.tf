@@ -1,5 +1,5 @@
 output "kubeconfig" {
-  value       = data.volcengine_vke_kubeconfigs.default.kubeconfigs[0].kubeconfig
+  value       = volcenginecc_vke_kubeconfig.default.kubeconfig
   description = "kubeconfig for the vke cluster"
   sensitive   = true
 }

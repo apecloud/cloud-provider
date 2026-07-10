@@ -1,100 +1,110 @@
-provider "volcengine" {
+provider "volcenginecc" {
   access_key = var.access_key
   secret_key = var.secret_key
   region     = var.region
 }
 
-# query available zones in current region
-data "volcengine_zones" "default" {
-}
-
 # create vpc
-resource "volcengine_vpc" "default" {
+resource "volcenginecc_vpc_vpc" "default" {
   vpc_name   = "${var.cluster_name}-vpc"
   cidr_block = "172.16.0.0/16"
-  tags {
-    key   = "owner"
-    value = var.owner
-  }
+  tags = [
+    {
+      key   = "owner"
+      value = var.owner
+    }
+  ]
 }
 
 # create subnet
-resource "volcengine_subnet" "default" {
+resource "volcenginecc_vpc_subnet" "default" {
   subnet_name = "${var.cluster_name}-subnet"
   cidr_block  = "172.16.0.0/24"
-  zone_id     = data.volcengine_zones.default.zones[0].id
-  vpc_id      = volcengine_vpc.default.id
+  // volcengine seems to have removed the volcenginecc_zones datasource, hack it for now
+  zone_id = "${var.region}-a"
+  vpc_id  = volcenginecc_vpc_vpc.default.id
 }
 
 # create security group
-resource "volcengine_security_group" "default" {
+resource "volcenginecc_vpc_security_group" "default" {
   security_group_name = "${var.cluster_name}-security-group"
-  vpc_id              = volcengine_vpc.default.id
+  vpc_id              = volcenginecc_vpc_vpc.default.id
 }
 
 # create vke cluster
-resource "volcengine_vke_cluster" "default" {
+resource "volcenginecc_vke_cluster" "default" {
   name                      = var.cluster_name
   description               = "created by terraform"
   project_name              = "default"
   delete_protection_enabled = false
-  irsa_enabled              = false
-  cluster_config {
-    subnet_ids                       = [volcengine_subnet.default.id]
+  irsa_config = {
+    enabled = false
+  }
+  cluster_config = {
+    subnet_ids                       = [volcenginecc_vpc_subnet.default.id]
     api_server_public_access_enabled = true
-    api_server_public_access_config {
-      public_access_network_config {
-        billing_type = "PostPaidByTraffic"
+    api_server_public_access_config = {
+      public_access_network_config = {
+        # 3: Pay-as-you-go by actual traffic
+        billing_type = 3
         bandwidth    = 100
       }
     }
     resource_public_access_default_enabled = true
   }
-  pods_config {
+  pods_config = {
     pod_network_mode = "VpcCniShared"
-    vpc_cni_config {
-      subnet_ids = [volcengine_subnet.default.id]
+    vpc_cni_config = {
+      subnet_ids = [volcenginecc_vpc_subnet.default.id]
     }
   }
-  services_config {
-    service_cidrsv4 = ["172.30.0.0/18"]
+  services_config = {
+    service_cidrsv_4 = ["172.30.0.0/18"]
   }
-  logging_config {
-    log_setups {
-      log_type = "KubeApiServer"
-      enabled  = true
-      log_ttl  = 60
+  logging_config = {
+    log_setups = [
+      {
+        log_type = "KubeApiServer"
+        enabled  = true
+        log_ttl  = 60
+      }
+    ]
+  }
+  tags = [
+    {
+      key   = "owner"
+      value = var.owner
     }
-  }
-  tags {
-    key   = "owner"
-    value = var.owner
-  }
+  ]
 }
 
 # query the image_id which match the specified image_name
-data "volcengine_images" "default" {
-  name_regex = "veLinux 1.0 CentOS Compatible 64 bit"
-}
+# data "volcenginecc_images" "default" {
+#   name_regex = "veLinux 2.0"
+# }
 
 # create vke node pool
-resource "volcengine_vke_node_pool" "default" {
-  cluster_id = volcengine_vke_cluster.default.id
+resource "volcenginecc_vke_node_pool" "default" {
+  cluster_id = volcenginecc_vke_cluster.default.id
   name       = "${var.cluster_name}-node-pool"
-  management {
+  management = {
     enabled = false
   }
-  auto_scaling {
+  auto_scaling = {
     enabled          = true
     min_replicas     = 0
     max_replicas     = 5
     desired_replicas = 3
   }
-  node_config {
-    instance_type_ids = ["ecs.g4il.2xlarge"]
-    subnet_ids        = [volcengine_subnet.default.id]
-    image_id          = [for image in data.volcengine_images.default.images : image.image_id if image.image_name == "veLinux 1.0 CentOS Compatible 64 bit"][0]
-    system_volume {
+  node_config = {
+    instance_type_ids = [
+      "ecs.g4il.2xlarge",
+      "ecs.g4i.2xlarge",
+      "ecs.g3al.2xlarge",
+    ]
+    subnet_ids = [volcenginecc_vpc_subnet.default.id]
+    # image_id   = data.volcenginecc_images.default.images[0].image_id
+    system_volume = {
       type = "ESSD_PL0"
       size = 200
     }
@@ -103,32 +113,36 @@ resource "volcengine_vke_node_pool" "default" {
     #   size        = 200
     #   mount_point = "/tf1"
     # }
-    security {
-      login {
+    security = {
+      login = {
         password = base64encode(var.node_root_password)
       }
-      security_group_ids = [volcengine_security_group.default.id]
+      security_group_ids = [volcenginecc_vpc_security_group.default.id]
     }
     additional_container_storage_enabled = false
     instance_charge_type                 = "PostPaid"
     name_prefix                          = var.cluster_name
     project_name                         = "default"
-    ecs_tags {
+    tags = [
+      {
+        key   = "owner"
+        value = var.owner
+      }
+    ]
+  }
+  kubernetes_config = {
+    cordon = false
+  }
+  tags = [
+    {
       key   = "owner"
       value = var.owner
     }
-  }
-  kubernetes_config {
-    cordon = false
-  }
-  tags {
-    key   = "owner"
-    value = var.owner
-  }
+  ]
 }
 
-resource "volcengine_vke_addon" "coredns" {
-  cluster_id = volcengine_vke_cluster.default.id
+resource "volcenginecc_vke_addon" "coredns" {
+  cluster_id = volcenginecc_vke_cluster.default.id
   name       = "core-dns"
   # below is default config
   # config = jsonencode(
@@ -146,8 +160,8 @@ resource "volcengine_vke_addon" "coredns" {
   # )
 }
 
-resource "volcengine_vke_addon" "csi-ebs" {
-  cluster_id = volcengine_vke_cluster.default.id
+resource "volcenginecc_vke_addon" "csi-ebs" {
+  cluster_id = volcenginecc_vke_cluster.default.id
   name       = "csi-ebs"
   # below is default config
   # config = jsonencode(
@@ -232,16 +246,12 @@ resource "volcengine_vke_addon" "csi-ebs" {
   # )
 }
 
-resource "volcengine_vke_kubeconfig" "default" {
-  cluster_id     = volcengine_vke_cluster.default.id
+resource "volcenginecc_vke_kubeconfig" "default" {
+  cluster_id     = volcenginecc_vke_cluster.default.id
   type           = "Public"
   valid_duration = 43800 # 5 years
 }
 
-data "volcengine_vke_kubeconfigs" "default" {
-  ids = [volcengine_vke_kubeconfig.default.id]
-}
-
 locals {
-  kubeconfig = yamldecode(base64decode(data.volcengine_vke_kubeconfigs.default.kubeconfigs[0].kubeconfig))
+  kubeconfig = yamldecode(base64decode(volcenginecc_vke_kubeconfig.default.kubeconfig))
 }
