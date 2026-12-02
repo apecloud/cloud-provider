@@ -19,6 +19,7 @@ resource "kubernetes_annotations" "csi-ebs" {
   depends_on = [volcenginecc_vke_addon.csi-ebs]
 }
 
+# this rbac allows access from user feilian in web ui
 resource "kubernetes_cluster_role_binding_v1" "role-feilian" {
   metadata {
     name = "feilian"
