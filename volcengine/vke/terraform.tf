@@ -1,8 +1,8 @@
 terraform {
   required_providers {
-    volcengine = {
-      source  = "volcengine/volcengine"
-      version = "0.0.182"
+    volcenginecc = {
+      source  = "volcengine/volcenginecc"
+      version = "~> 0.0.78"
     }
 
     kubernetes = {
